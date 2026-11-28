@@ -8,12 +8,21 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "assets": "bash tools/optimize-assets.sh"
+    "assets": "bash tools/optimize-assets.sh",
+    "mobile:sync": "vite build && cap sync",
+    "mobile:android": "vite build && cap sync android && cap open android",
+    "mobile:ios": "vite build && cap sync ios && cap open ios",
+    "mobile:assets": "capacitor-assets generate --iconBackgroundColor '#07060a' --iconBackgroundColorDark '#07060a' --splashBackgroundColor '#07060a' --splashBackgroundColorDark '#07060a'"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3",
     "@gltf-transform/cli": "^4.5.1",
     "vite": "^8.4.0"
   }

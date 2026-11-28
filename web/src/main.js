@@ -23,6 +23,24 @@ const MODELS = [
   'tier1_base', 'tier2_base', 'tier3_base', 'act1_watchtower', 'act2_gate', 'act3_rocks', 'act3_spire',
 ];
 
+const isNative = !!window.Capacitor;
+
+/** Telefonda: tam ekran + yatay kilit (tarayıcı izin verirse). Uygulama kabuğunda bunu yerel taraf yapar. */
+function goFullscreen() {
+  if (!coarse || isNative) return;
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!document.fullscreenElement && req) {
+    Promise.resolve(req.call(el, { navigationUI: 'hide' })).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+  }
+}
+
+// Çevrimdışı açılış için service worker (yalnızca yayınlanmış web sürümünde)
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative && location.protocol === 'https:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+document.documentElement.classList.toggle('touch', coarse);
+
 async function boot() {
   const canvas = document.getElementById('game');
   const ui = new UI(profile, save);
@@ -44,6 +62,7 @@ async function boot() {
   let speed = 1, paused = false, inMenu = true;
   const actions = {
     play(index) {
+      goFullscreen();
       inMenu = false; paused = false;
       world.controls.autoRotate = false;
       game.startLevel(index, false);
@@ -100,7 +119,11 @@ async function boot() {
     else if (/^Digit[1-9]$/.test(e.code)) game.setHero(HEROES[+e.code.slice(5) - 1].id);
   });
   window.addEventListener('resize', () => { world.resize(); fx.setViewport(world.viewH, world.camera.fov); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !inMenu && game.state === 'wave') actions.pause(true); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !inMenu && game.state === 'wave') actions.pause(true);
+    // uygulama arka plana geçince müzik sussun
+    if (document.hidden) audio.music.pause(); else if (!audio.muted && audio.ctx) audio.music.play().catch(() => {});
+  });
 
   // ---------- döngü ----------
   let lastT = performance.now();
@@ -123,7 +146,7 @@ async function boot() {
     fpsT += dtReal; fpsN++;
     if (fpsT >= 4) {
       const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
-      if (fps < 24 && real - lastDrop > 10 && real > 8 && profile.quality !== 'low' && !params.get('q')) {
+      if (fps < (coarse ? 28 : 24) && real - lastDrop > 10 && real > 8 && profile.quality !== 'low' && !params.get('q')) {
         lastDrop = real;
         const q = profile.quality === 'high' ? 'medium' : 'low';
         actions.setQuality(q);

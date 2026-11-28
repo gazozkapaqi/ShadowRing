@@ -1,0 +1,8 @@
+{
+  "appId": "com.golgehalka.shadowring",
+  "appName": "Gölgehalka",
+  "webDir": "dist",
+  "backgroundColor": "#07060a",
+  "android": { "backgroundColor": "#07060a" },
+  "ios": { "backgroundColor": "#07060a", "contentInset": "never" }
+}

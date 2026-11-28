@@ -241,7 +241,7 @@ export class UI {
     if (this.cache.boss !== boss) { this.cache.boss = boss; $('#boss').classList.toggle('hidden', !boss); if (boss) $('#boss-name').textContent = this.t('enemy.' + boss.def.id); }
     if (boss) $('#boss-fill').style.width = Math.max(0, boss.hp / boss.maxHp * 100).toFixed(1) + '%';
     let hint = this.hintOverride;
-    if (!hint) hint = g.selectedHero || (g.selectedNode && !g.selectedNode.tower) ? this.t('game.tap_to_place') : g.towers.length === 0 ? this.t('web.pick_hero') : this.t('web.controls');
+    if (!hint) hint = g.selectedHero || (g.selectedNode && !g.selectedNode.tower) ? this.t('game.tap_to_place') : g.towers.length === 0 ? this.t('web.pick_hero') : this.t(document.documentElement.classList.contains('touch') ? 'web.controls_touch' : 'web.controls');
     if (this.cache.hint !== hint) { this.cache.hint = hint; $('#hint').innerHTML = hint; }
     // dünya konumuna bağlı uçan yazılar (+altın, kritik)
     const cam = this.world.camera, w = window.innerWidth, h = window.innerHeight;
