@@ -9,6 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { THEMES } from './data.js';
 import { instantiate, loadTexture, averageColor } from './assets.js';
+import { createTreeKit } from './trees.js';
 
 // ---------- gürültü / rastgele ----------
 export function mulberry32(a) {
@@ -121,28 +122,6 @@ function strip(g) { // birleştirme için ortak öznitelik kümesi
   o.deleteAttribute('uv');
   return o;
 }
-function pineGeometry() {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.07, 0.15, 1.5, 6); trunk.translate(0, 0.75, 0);
-  parts.push(strip(paint(trunk, c => c.setRGB(0.16, 0.1, 0.06))));
-  const tiers = 9;
-  for (let t = 0; t < tiers; t++) {
-    const k = t / (tiers - 1), r = 1.0 - k * 0.8, h = 0.95 - k * 0.35, y = 0.7 + k * 2.75;
-    const cone = new THREE.ConeGeometry(r, h, 18, 3, true);
-    const p = cone.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const yy = p.getY(i); if (yy > h / 2 - 0.01) continue;
-      const a = Math.atan2(p.getZ(i), p.getX(i)), j = 0.7 + 0.5 * hash2(Math.round(a * 20) + t * 31, Math.round(yy * 10));
-      p.setXYZ(i, p.getX(i) * j, yy - (yy < -h / 2 + 0.01 ? 0.12 * hash2(Math.round(a * 9), t) : 0), p.getZ(i) * j);
-    }
-    cone.translate(0, y + h / 2, 0); cone.rotateY(t * 0.7); cone.computeVertexNormals();
-    parts.push(strip(paint(cone, (c, x, yv, z) => {
-      const rim = Math.min(1, Math.hypot(x, z) / r), s = (0.3 + 0.8 * rim) * (0.65 + 0.7 * vnoise(x * 9 + t, z * 9 + yv * 5));
-      c.setRGB(0.028 * s, 0.075 * s + 0.012 * k, 0.034 * s);
-    })));
-  }
-  return mergeGeometries(parts);
-}
 function blob(r, detail, seed) {
   let g = new THREE.IcosahedronGeometry(r, detail);
   g.deleteAttribute('uv'); g.deleteAttribute('normal');
@@ -156,21 +135,6 @@ function blob(r, detail, seed) {
   }
   g.computeVertexNormals();
   return g;
-}
-function leafTreeGeometry() {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.1, 0.2, 1.9, 8); trunk.translate(0, 0.95, 0);
-  parts.push(strip(paint(trunk, (c, x, y, z) => { const s = 0.7 + 0.5 * vnoise(x * 30, y * 6 + z * 30); c.setRGB(0.15 * s, 0.11 * s, 0.075 * s); })));
-  const blobs = [[0, 2.55, 0, 1.15], [0.75, 2.15, 0.2, 0.8], [-0.7, 2.2, -0.25, 0.85], [0.1, 2.05, 0.8, 0.75], [-0.15, 2.1, -0.8, 0.75], [0.2, 3.2, 0.1, 0.75]];
-  blobs.forEach(([x, y, z, r], i) => {
-    const b = blob(r, 3, i * 7.3); b.scale(1, 0.85, 1); b.translate(x, y, z);
-    parts.push(strip(paint(b, (c, px, py, pz) => {
-      // yaprak kümeleri: alt/iç kısımlar koyu, güneş alan tepeler açık, yüksek frekanslı benek
-      const s = (0.3 + 0.75 * smooth(1.3, 3.7, py)) * (0.6 + 0.8 * vnoise(px * 7 + i, py * 7 + pz * 7));
-      c.setRGB(0.075 * s, 0.17 * s, 0.035 * s);
-    })));
-  });
-  return mergeGeometries(parts);
 }
 function deadTreeGeometry() {
   const parts = [];
@@ -301,7 +265,9 @@ export class World {
   async init() {
     [this.grassTex, this.dirtTex] = await Promise.all([loadTexture('grass_diff.jpg'), loadTexture('dirt_diff.jpg')]);
     this.grassAvg = averageColor(this.grassTex);
-    this.geos = { pine: pineGeometry(), leaf: leafTreeGeometry(), dead: deadTreeGeometry(), rock: rockGeometry(), blade: grassBladeGeometry() };
+    this.geos = { rock: rockGeometry(), blade: grassBladeGeometry() };
+    this.treeKit = createTreeKit(this.uTime, deadTreeGeometry());
+    this.rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
   }
 
   setupPost() {
@@ -586,12 +552,16 @@ export class World {
   }
 
   buildTrees() {
-    const th = this.theme, rng = this.rng;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: false });
-    const place = (geo, count, opts) => {
+    const th = this.theme, rng = this.rng, kit = this.treeKit;
+    const place = (parts, count, opts) => {
       if (!count) return;
-      const mesh = new THREE.InstancedMesh(geo, mat, count);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), col = new THREE.Color();
+      const meshes = parts.map(pt => {
+        const mesh = new THREE.InstancedMesh(pt.geo, pt.mat, count);
+        if (pt.depth) mesh.customDepthMaterial = pt.depth;
+        mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+        return mesh;
+      });
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), col = new THREE.Color(), white = new THREE.Color(1, 1, 1);
       let n = 0, tries = 0;
       while (n < count && tries < count * 40) {
         tries++;
@@ -606,23 +576,20 @@ export class World {
         p.set(x, this.heightAt(x, z) - opts.sink * sc, z);
         e.set((rng() - 0.5) * opts.tilt, rng() * 6.283, (rng() - 0.5) * opts.tilt); q.setFromEuler(e);
         s.set(sc * (0.85 + rng() * 0.3), sc * (opts.squash ? 0.6 + rng() * 0.7 : 0.9 + rng() * 0.3), sc * (0.85 + rng() * 0.3));
-        mesh.setMatrixAt(n, m.compose(p, q, s));
-        const v = 0.75 + rng() * 0.5;
-        col.setRGB(v * opts.tint[0], v * opts.tint[1], v * opts.tint[2]);
-        mesh.setColorAt(n, col);
+        m.compose(p, q, s);
+        const v = 0.8 + rng() * 0.4, warm = rng();
+        col.setRGB(v * opts.tint[0] * (1 + warm * (opts.warm || 0)), v * opts.tint[1], v * opts.tint[2] * (1 - warm * (opts.warm || 0)));
+        meshes.forEach((mesh, i) => { mesh.setMatrixAt(n, m); mesh.setColorAt(n, parts[i].tint === false ? white : col); });
         n++;
       }
-      mesh.count = n;
-      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
-      this.levelGroup.add(mesh);
+      for (const mesh of meshes) { mesh.count = n; this.levelGroup.add(mesh); }
     };
-    const snow = th.snow ? [1.1, 1.25, 1.35] : [1, 1, 1];
-    place(this.geos.pine, th.trees.pine, { inField: 0.07, dPath: 2.6, dNode: 2.6, min: 1.5, max: 2.5, fieldScale: 0.75, sink: 0.05, tilt: 0.08, tint: snow });
-    place(this.geos.leaf, th.trees.leaf, { inField: 0.1, dPath: 2.8, dNode: 2.8, min: 1.2, max: 1.9, fieldScale: 0.8, sink: 0.05, tilt: 0.1, tint: [1, 1, 1] });
-    place(this.geos.dead, th.trees.dead, { inField: 0.16, dPath: 2.0, dNode: 2.2, min: 1.1, max: 2.0, fieldScale: 0.85, sink: 0.05, tilt: 0.25, tint: th.lava ? [0.3, 0.26, 0.26] : [1.0, 0.95, 0.9] });
+    const snow = th.snow ? [1.25, 1.4, 1.5] : [1.05, 1.1, 1.05];
+    place(kit.pine, th.trees.pine, { inField: 0.07, dPath: 2.6, dNode: 2.6, min: 1.25, max: 2.0, fieldScale: 0.75, sink: 0.05, tilt: 0.06, tint: snow, warm: 0.08 });
+    place(kit.leaf, th.trees.leaf, { inField: 0.1, dPath: 2.8, dNode: 2.8, min: 1.2, max: 1.9, fieldScale: 0.8, sink: 0.05, tilt: 0.1, tint: [1.15, 1.2, 1.0], warm: 0.3 });
+    place(kit.dead, th.trees.dead, { inField: 0.16, dPath: 2.0, dNode: 2.2, min: 1.1, max: 2.0, fieldScale: 0.85, sink: 0.05, tilt: 0.25, tint: th.lava ? [0.3, 0.26, 0.26] : [1.0, 0.95, 0.9] });
     const rt = th.rockTint;
-    place(this.geos.rock, th.rocks, { inField: 0.4, dPath: 1.5, dNode: 1.8, min: 0.35, max: 1.5, fieldScale: 0.5, sink: 0.28, tilt: 0.6, squash: true, tint: [rt[0] * 1.3, rt[1] * 1.3, rt[2] * 1.3] });
-    mat.userData = {};
+    place([{ geo: this.geos.rock, mat: this.rockMat }], th.rocks, { inField: 0.4, dPath: 1.5, dNode: 1.8, min: 0.35, max: 1.5, fieldScale: 0.5, sink: 0.28, tilt: 0.6, squash: true, tint: [rt[0] * 1.3, rt[1] * 1.3, rt[2] * 1.3] });
   }
 
   /** Dekor için yoldan/platformdan uzak rastgele nokta. */
