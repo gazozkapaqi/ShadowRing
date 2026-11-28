@@ -1,0 +1,20 @@
+{
+  "name": "golgehalka-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gölgehalka: The Sundered Realm — Three.js web sürümü",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "assets": "bash tools/optimize-assets.sh"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "vite": "^8.4.0"
+  }
+}
